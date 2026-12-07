@@ -1,0 +1,20 @@
+{
+  "name": "triage-compaction",
+  "owner": {
+    "name": "Senlima Sun"
+  },
+  "metadata": {
+    "description": "Turn-by-turn triage of noise and resolved episodes, then Jev-guided verbatim compaction for Claude Code sessions."
+  },
+  "plugins": [
+    {
+      "name": "triage-compaction",
+      "source": "./",
+      "description": "Turn-by-turn triage of noise and resolved episodes, then Jev-guided verbatim compaction for Claude Code sessions.",
+      "license": "MIT",
+      "author": {
+        "name": "Senlima Sun"
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "triage-compaction",
+  "version": "0.2.2",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "lint": "pnpm dlx oxlint@1.93.0",
+    "fmt": "pnpm dlx oxfmt@0.78.0",
+    "check": "pnpm dlx oxfmt@0.78.0 --check && pnpm dlx oxlint@1.93.0",
+    "typecheck": "pnpm dlx --package=typescript@7.0.2 tsc -p tsconfig.json",
+    "test": "claude plugin test .",
+    "validate": "claude plugin validate ."
+  }
+}
