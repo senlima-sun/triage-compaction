@@ -1,0 +1,7 @@
+{
+  "name": "triage-compaction",
+  "version": "0.1.0",
+  "description": "Archive turns locally and restore goal, focus and recall after Codex compaction.",
+  "hooks": "./hooks.json",
+  "mcpServers": "./.mcp.json"
+}

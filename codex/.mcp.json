@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "triage-compaction": {
+      "command": "node",
+      "cwd": ".",
+      "env_vars": ["CODEX_HOME"],
+      "args": ["./recall.mjs"]
+    }
+  }
+}

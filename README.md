@@ -2,7 +2,24 @@
 
 A Claude Code plugin that compacts a long session without a summary. What it keeps stays word for word.
 
-## How it works
+## Codex
+
+Use Node.js 22 or later and a Codex CLI with plugin hooks. From the repository root run:
+
+```sh
+codex plugin marketplace add "$PWD"
+codex plugin add triage-compaction@triage-local
+```
+
+Start a new session and review the three hooks in `/hooks` or **Settings → Hooks**. Codex keeps its own compactor. Stop and PreCompact read the available local transcript, grouping each user turn and subsequent assistant answers and tool outputs into one episode. SessionStart after compaction supplies excerpts of the first and latest user prompts, the last answer and five recent episode titles. Ask Codex to use `recall` with `episode: "ep-1"` or a 1-based `start` and inclusive `end`. Recall requires a thread UUID from Codex. The Claude model classifier and status band are Claude-only.
+
+Archives contain plaintext prompts, answers, tool inputs and outputs, potentially including secrets. They persist until manually removed under `$CODEX_HOME/triage-compaction/` (default `~/.codex/triage-compaction/`). Missing transcripts limit recovery. Images and model reasoning are excluded.
+
+Setting `TYPESAFE_API_KEY` in the Codex process enables Jev during PreCompact. TypeSafe receives the first 800 and latest 1,200 prompt characters, plus names, input excerpts (400 characters each) and output lengths for up to 20 recent tools. Prompts and inputs can contain secrets. Tool output bodies stay local. Up to three chosen results contribute 500 characters each. Leave the key unset for local-only operation. A failed request falls back to local recovery.
+
+Test with `node --test --experimental-test-coverage codex/*.test.mjs`. Uninstall with `codex plugin remove triage-compaction@triage-local` and `codex plugin marketplace remove triage-local`. This leaves archives in place.
+
+## How it works in Claude Code
 
 Once the context passes a third of `compactAtPercent`, a small model labels the new messages of the main conversation after each turn. It waits until at least four new messages or 12,000 characters are waiting, unless a compaction is about to start. Short sessions that never get near compaction are never labeled. Each message gets one label: noise, keep, condense, or part of an episode. Noise is an assistant message with no information, such as "ok" or "Let me look at the file". A user message is never noise, because a bare "ok" can approve a plan. Condense is a long text-only message whose point fits in one line, such as the user venting after a mistake or the assistant going back and forth before a conclusion. The model writes a one-line gist that keeps every instruction, correction, constraint, conclusion and concrete value, for example `(frustrated) answered without reading the file; always read the file first`. The plugin keeps the message instead when the gist is not shorter than half the text, when the message has tool calls or results, when it carries a pasted image (`[Image #1]`), or when it is longer than what triage sees. An episode is one short thread of work, such as a bug that got fixed. When an episode is finished, the model marks it resolved and writes a one-line outcome. User instructions and decisions are always keep. Subagent turns are not labeled. The triage model is `sonnet` by default, at `medium` effort. When a reply does not parse or labels nothing, the plugin halves the batch and asks again, up to three times in all. Messages it still cannot label stay word for word. A `/compact` labels the pending messages first, whatever the context size.
 
