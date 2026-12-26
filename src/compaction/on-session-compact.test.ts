@@ -68,6 +68,7 @@ const ledger = {
 
 const stage = (on: On, env: Record<string, string>, isWritable = true, stored: object = ledger) => {
   const logs: string[] = [];
+  const shown: string[] = [];
   const writes = new Map<string, string>();
   const clock = mock.clock(on, { now: 1_000 });
 
@@ -90,16 +91,17 @@ const stage = (on: On, env: Record<string, string>, isWritable = true, stored: o
 
   on('ui.log', ($, e) => {
     logs.push(e.text);
+    if (e.to === 'transcript' && !e.text.startsWith('triage failed')) shown.push(e.text);
 
     return { value: undefined };
   });
 
-  return { clock, logs, writes };
+  return { clock, logs, shown, writes };
 };
 
 test('session.compact drops stale tool calls through the vendored jev compact', async ($, on) => {
   const requests: { url: string; body: string }[] = [];
-  const { logs } = stage(on, { TYPESAFE_API_KEY: 'test-key' });
+  const { logs, shown } = stage(on, { TYPESAFE_API_KEY: 'test-key' });
 
   on('http.fetch', (_, e) => {
     const body = typeof e.init?.body === 'string' ? e.init.body : '{}';
@@ -122,11 +124,15 @@ test('session.compact drops stale tool calls through the vendored jev compact', 
   expect(compacted.skip).toBeUndefined();
   expect(compacted.messages?.length).toBe(7);
   expect(compacted.messages?.some((message) => message.toolUses.length > 0)).toBe(false);
-  expect(logs.some((line) => line.startsWith('kept 7/13 messages, no summary'))).toBe(true);
+  expect(logs.some((line) => line.startsWith('decisions: '))).toBe(true);
+  expect(shown).toHaveLength(1);
+  expect(shown[0]).toMatch(
+    /^Compacted: \d+% smaller, 13 → 7 messages\. Removed \d+ old tool calls?\./,
+  );
 });
 
 test('session.compact drops old state lines first and adds the new one after jev, so neither shifts the pinned tail', async ($, on) => {
-  const { logs } = stage(on, { TYPESAFE_API_KEY: 'test-key' }, true, {
+  const { shown } = stage(on, { TYPESAFE_API_KEY: 'test-key' }, true, {
     ...ledger,
     labels: {},
     goal: 'Ship the auth fix',
@@ -162,9 +168,9 @@ test('session.compact drops old state lines first and adds the new one after jev
   expect(installed[4]?.text).toMatch(/^\[session state [^\]]+\] Goal: Ship the auth fix$/);
   expect(installed[5]?.text).toBe('go ahead');
   expect(installed).not.toContain(old);
-  const figure = `no summary (${percent(totalReduction(messages, installed))} reduction;`;
+  const figure = `Compacted: ${percent(totalReduction(messages, installed))} smaller,`;
 
-  expect(logs.some((line) => line.includes(figure))).toBe(true);
+  expect(shown[0]).toContain(figure);
 });
 
 test('session.compact leaves every call of an episode held by the pinned tail out of jev', async ($, on) => {
@@ -222,7 +228,7 @@ test('session.compact falls back to the built-in summary without a key', async (
 });
 
 test('session.compact drops noise and folds a resolved episode before jev', async ($, on) => {
-  const { logs, writes } = stage(on, { HOME: '/Users/me' });
+  const { shown, writes } = stage(on, { HOME: '/Users/me' });
   const compacted = await $.session.compact({ trigger: 'manual', messages: triaged });
   const dir = '/Users/me/.claude/plugins/data/triage-compaction/session-1';
 
@@ -237,10 +243,11 @@ test('session.compact drops noise and folds a resolved episode before jev', asyn
   expect(writes.get(`${dir}/noise-1000.md`)).toBe('[assistant]\nLet me look around first.\n');
   expect(writes.get(`${dir}/ep-1.md`)).toContain(bulk);
 
-  const line = logs.find((text) => text.startsWith('kept 8/12 messages, no summary'));
-
-  expect(line).toContain('triage dropped 1 noise, folded 1 episode(s)');
-  expect(line).toContain('jev skipped (TYPESAFE_API_KEY is not configured)');
+  expect(shown).toHaveLength(1);
+  expect(shown[0]).toContain(
+    '12 → 8 messages. Folded 1 finished episode, dropped 1 noise message.',
+  );
+  expect(shown[0]).toContain('Tool cleanup did not run: TYPESAFE_API_KEY is not configured.');
 });
 
 test('session.compact labels the pending messages before it folds them', async ($, on) => {

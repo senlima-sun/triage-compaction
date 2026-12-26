@@ -42,6 +42,12 @@ When the total reduction is below `minReductionRatio`, the plugin hands over to 
 
 When the context reaches `compactAtPercent` (60% by default), the plugin starts a compaction at the end of the turn. It waits up to 5 seconds for a running triage to finish first.
 
+## What you see
+
+After a compaction the transcript shows one sentence, for example `Compacted: 82% smaller, 412 → 96 messages. Folded 6 finished episodes, removed 120 old tool calls.` It also names a step that did not run, and why. The per-tool Jev decisions and the full figures go to the debug log only (`claude --debug`).
+
+The lines that stay in the transcript are drawn short: `✓ ep-4 <title> → <outcome>` on one row for a folded episode, `◆ Goal` and `◆ Now` for the state line, and `≈ <gist>` for a condensed message. This changes the drawing only. The model still reads the full lines described above.
+
 ## The recall tool
 
 The plugin gives the model a `recall` tool (`mcp__triage-compaction__recall`). It reads the archives back.

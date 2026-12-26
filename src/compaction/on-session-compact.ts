@@ -2,10 +2,13 @@ import { atom, update } from 'claude-code';
 import type { Hook, SessionMessage } from 'claude-code';
 
 import { resolveOptions } from '../../vendor/fast-jev/src/compact';
+import type { CompactResult } from '../../vendor/fast-jev/src/types';
 import { currentConfig } from '../config/index';
 import { appendArchive, applyTriage, archiveDir, archiveFileName } from '../fold/index';
+import type { TriageApplied } from '../fold/index';
 import { compactSession, settingsApiKey } from '../jev/index';
 import {
+  compactionNotice,
   decisionLogLines,
   NOTIFY_TIMEOUT_MS,
   percent,
@@ -42,6 +45,9 @@ export const onSessionCompact: Hook<'session.compact'> = async ($, e, next) => {
   let triageNote = 'triage skipped for a subagent';
   let ledger: Ledger | undefined;
   let heldCalls = new Set<string>();
+  let applied: TriageApplied | undefined;
+  let tools: CompactResult['stats'] | undefined;
+  const skipped: string[] = [];
 
   if (e.agentId === undefined) {
     try {
@@ -60,8 +66,8 @@ export const onSessionCompact: Hook<'session.compact'> = async ($, e, next) => {
       const sessionId = await $.session.id();
       ledger = toLedger(await $.store.get(ledgerKey(sessionId)));
       const stamp = await $.clock.now();
-      const applied = applyTriage(input, ledger, resolveOptions(configured));
-      const archives = Object.entries(applied.archives);
+      const plan = applyTriage(input, ledger, resolveOptions(configured));
+      const archives = Object.entries(plan.archives);
 
       if (archives.length > 0) {
         const dir = archiveDir({
@@ -79,11 +85,13 @@ export const onSessionCompact: Hook<'session.compact'> = async ($, e, next) => {
         }
       }
 
-      triaged = applied.messages;
-      heldCalls = new Set(applied.heldCalls);
-      triageNote = `triage ${triageSummary(applied)}`;
+      applied = plan;
+      triaged = plan.messages;
+      heldCalls = new Set(plan.heldCalls);
+      triageNote = `triage ${triageSummary(plan)}`;
     } catch (error) {
       triageNote = `triage skipped (${errorMessage(error)})`;
+      skipped.push(`episode folding did not run: ${errorMessage(error)}`);
     }
   }
 
@@ -111,12 +119,14 @@ export const onSessionCompact: Hook<'session.compact'> = async ($, e, next) => {
       heldCalls,
     );
 
-    for (const line of decisionLogLines(result)) $.ui.log(line);
+    for (const line of decisionLogLines(result)) $.ui.log(line, { to: 'debug' });
 
     compacted = messages;
+    tools = result.stats;
     jevNote = `jev ${summarize(result)}`;
   } catch (error) {
     jevNote = `jev skipped (${errorMessage(error)})`;
+    skipped.push(`tool cleanup did not run: ${errorMessage(error)}`);
   }
 
   const installed = withStateLine(
@@ -145,19 +155,23 @@ export const onSessionCompact: Hook<'session.compact'> = async ($, e, next) => {
     await update($, compactions, (list) => [...list, view].slice(-MAX_COMPACTIONS));
   }
 
-  if (!isFallback) {
-    const kept = `kept ${installed.length}/${e.messages.length} messages, no summary (${detail})`;
+  const notice = compactionNotice({
+    before: e.messages.length,
+    after: installed.length,
+    reduction: ratio,
+    minReduction: configured.minReductionRatio,
+    isFallback,
+    isSubagent: e.agentId !== undefined,
+    ...(applied && { applied }),
+    ...(tools && { tools }),
+    skipped,
+  });
 
-    $.ui.log(kept);
-    $.ui.toast(kept, { timeoutMs: NOTIFY_TIMEOUT_MS });
+  $.ui.log(detail, { to: 'debug' });
+  $.ui.log(notice.text);
+  $.ui.toast(notice.headline, { timeoutMs: NOTIFY_TIMEOUT_MS });
 
-    return { messages: detachResultHandles(installed) };
-  }
-
-  const notice = `fallback to built-in summary (below ${percent(configured.minReductionRatio)} minimum: ${detail})`;
-
-  $.ui.log(notice);
-  $.ui.toast(notice, { timeoutMs: NOTIFY_TIMEOUT_MS });
+  if (!isFallback) return { messages: detachResultHandles(installed) };
 
   if (!session) return next(e);
 
